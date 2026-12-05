@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -436,5 +437,34 @@ func TestInv_EstimatesAreAFunctionOfTheRecords(t *testing.T) {
 	}
 	if !strings.Contains(first, `"usually"`) || !strings.Contains(first, `"atMost"`) {
 		t.Errorf("an estimate has both figures: %s", first)
+	}
+}
+
+// TestInv_EstimatesSayWhatTheyAreNot: the wiki says plainly what the
+// figures are not: "at most" bounds what Claude writes, not what it
+// reads, and is never the whole cost of a run; "usually" is never the
+// median of only the runs that could be priced, and leaves out attempts
+// that were tried again; times aren't in records and are never worked
+// out from them; and a run can take longer than its long pole. (Roadmap
+// 12.5.)
+func TestInv_EstimatesSayWhatTheyAreNot(t *testing.T) {
+	b, err := os.ReadFile("docs/wiki/How-It-Works.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"**It bounds what Claude writes, not what it reads.**",
+		"`OutputUSD` is never the whole cost of a run",
+		"shown only as \"at most\", never as an estimate",
+		"never the median of the runs that happened to be priced",
+		"Attempts that were tried again, and runs that failed, are in the usage ledger and on the Costs page, not in \"usually\"",
+		"**Times aren't in records.**",
+		"one is never worked out from when records were made",
+		"A run can take longer than its long pole",
+		"nothing is learned or fitted",
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("How-It-Works doesn't say %q", want)
+		}
 	}
 }
