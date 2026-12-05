@@ -208,6 +208,20 @@ A budget can't stop a run already going, and one run can go over it: the check i
 
 `loom costs -store DIR` prints a month (`-month 2026-11`; this one by default; months in `-tz`, UTC by default) by schedule, kind of call (`recorded`, `front door`, `retries`, `failed runs`) and model: runs, tokens and the estimate, "no price" where there's none (`TestInv_CostsCommand`).
 
+## Know before you run
+
+A proposal says what a program will touch; an estimate says what it may use of Claude, before it runs (roadmap 12.5). There are two figures, and they are never mixed: **at most**, from the steps' own limits, which needs no run; and **usually**, from the program's last recorded runs. Both are plain arithmetic on what the plan, the records and the price table hold: nothing is asked of Anthropic, and nothing is learned or fitted.
+
+**At most.** `MostOf(plan, model, prices)` reads the most a plan's Claude steps can use from their own limits:
+
+| Limit | Where it is |
+|---|---|
+| How often a step is tried | The plan's options for its node (`Plan.OptionsFor`: 3 by default, 1 for an act step). Every attempt's calls count, as the usage ledger counts them |
+| Requests one try may make | 1 for an ask; pirn's `MaxTurns` (30) for an agent, act or skill step |
+| Tokens Claude may write in answer to one request | pirn's `MaxTokens` (4,096) |
+
+So a step makes at most attempts × turns requests, and Claude writes at most 4,096 tokens in answer to each: `Most` has both, for each step (`StepMost`) and in all. Its dollar figure, `OutputUSD`, prices those tokens at the worker's model's output price, the higher of the two for a model priced by prompt size (as a budget bounds such a step). **It bounds what Claude writes, not what it reads.** A step has no limit of its own on what it sends: a request can be as long as its model takes, which neither the plan nor the price table says. So `OutputUSD` is never the whole cost of a run, every place that shows it says so, and it is shown only as "at most", never as an estimate. A model with no price has no figure: `OutputUSD` is null and `Why` says "no price for …"; the requests and tokens, which need no price, are still given. A plan with no Claude step can use nothing (`TestInv_MostIsTheStepsOwnLimits`, `TestInv_MostHasNoFigureWithoutAPrice`; [Soundness](Soundness) law 23 checks that it is a bound).
+
 ## Naming
 
 | Thing | ID | Why |
