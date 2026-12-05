@@ -59,6 +59,7 @@ const usage = `usage:
   loom branch  [-address HOST:PORT] [-queue NAME] -from REF -to REF
   loom merge   [-address HOST:PORT] [-queue NAME] -into REF -from REF [-resolve ours|theirs|rerun] [-allow-act]
   loom beliefs -store DIR [-ref REF]
+  loom search  -store DIR [-ref REF] "WORDS A RUN'S STEPS SAID"
   loom writes  [-address HOST:PORT] -workflow ID [-approve NODE/ID | -decline NODE/ID]
   loom forms   [-address HOST:PORT] -workflow ID [-send ID | -cancel ID]
   loom write   [-store DIR] "DESCRIPTION OF A TASK"
@@ -530,6 +531,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New("costs needs -store DIR\n" + usage)
 		}
 		return costs(ctx, out, *store, *month, *tz, *pricesFile, time.Now())
+
+	case "search": // find runs by what their steps said (roadmap 12.4): search.go
+		if *store == "" || fs.NArg() != 1 {
+			return errors.New("search needs -store DIR and what to find, in quotes\n" + usage)
+		}
+		return search(ctx, out, *store, *ref, fs.Arg(0))
 
 	case "beliefs":
 		if *store == "" || fs.NArg() != 0 {
@@ -1243,6 +1250,10 @@ func printProposal(out io.Writer, p loom.Proposal) {
 	}
 	for _, r := range p.Remember {
 		fmt.Fprintf(out, "\nheedle could remember: %s\n  nothing is remembered until you say so: heedle memory -add %s\n", printable(r), shellWord(r))
+	}
+	if n := len(p.Offered); n > 0 {
+		// Roadmap 12.4: with many skills, Claude saw only the ones that fit.
+		fmt.Fprintf(out, "\nClaude was offered the %d skills that fit this request best, not all of them: %s\n", n, printable(strings.Join(p.Offered, ", ")))
 	}
 	if p.Program == "" && p.Skill == "" {
 		return // only something to remember
