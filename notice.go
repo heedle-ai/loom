@@ -53,6 +53,14 @@ type Watcher struct {
 	// it was last seen waiting. Runs that ended well before Since, and
 	// writes no longer waiting, are forgotten, so it stays small.
 	told map[string]time.Time
+	// Records, if set, lets the watcher tell where budgets are heading
+	// (roadmap 12.5): the store's records and usage ledger, which it only
+	// reads, priced with PricesFile (ReadPrices). Now is its clock for
+	// that; time.Now if nil.
+	Records    Records
+	PricesFile string
+	Now        func() time.Time
+	forecastAt time.Time // when it last worked out where budgets are heading
 }
 
 // Check returns everything there is to tell that it hasn't told before,
@@ -193,7 +201,9 @@ func (w *Watcher) Check(ctx context.Context) ([]Notice, error) {
 			delete(w.told, k)
 		}
 	}
-	return out, nil
+	// Schedules whose month is heading over their budget (roadmap 12.5).
+	ahead, err := w.forecasts(ctx)
+	return append(out, ahead...), err
 }
 
 // clipNotice keeps a notification's text short: the system shows little.
