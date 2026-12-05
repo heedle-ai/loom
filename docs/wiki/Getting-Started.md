@@ -198,11 +198,19 @@ go run ./cmd/loom schedules -name weekday-digest -budget 10
 go run ./cmd/loom schedules -delete weekday-digest
 ```
 
+## Find a run by what it said
+
+```bash
+go run ./cmd/loom search -store ~/heedle-store.git "the port is closed"
+```
+
+It prints the runs on `refs/loom/runs` (`-ref` for another history) whose steps said any of those words, best first, each with its commit, time, workflow and run, its program and the step's line; then, if it stopped early, why ([Searching past runs](How-It-Works#searching-past-runs)). It only reads the store.
+
 ## Troubleshooting
 
 | Symptom | Cause |
 |---|---|
 | `connect to Temporal at localhost:7233` | The dev server isn't running |
 | `run` waits forever | No worker on the `loom` queue; start one, or pass the same `-queue` to both |
-| `unknown builtin "…"` | The command isn't registered; see [draft → Adding Commands](https://github.com/heedle-ai/draft/wiki/Adding-Commands) |
+| `unknown builtin "…"` | The command isn't registered; see [draft → Adding Commands](https://github.com/heedle-ai/draft/wiki/Adding-Commands). With `did you mean …?`, a command close to the one you wrote is: check the spelling |
 | `go: … ../warp: no such file` | A sibling repo isn't cloned |
