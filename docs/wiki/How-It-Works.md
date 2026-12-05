@@ -173,7 +173,7 @@ A replay changes nothing loom does with the run: it is the same act step, record
 
 ## Notices
 
-A person who isn't watching should still hear when something needs them. `Watcher.Check` finds, on a task queue, each run a loom schedule started (Temporal's `TemporalScheduledById` names `loom-schedule-…`) that ended since it began watching, finished or not (a run that fails or times out pauses its schedule, and the notice says so; a canceled one doesn't), and each write waiting for approval in a run going now (`WritesQuery`, asked of at most 25 runs a look, `MaxRunsAsked`, each within 3 seconds). It reads every page of Temporal's list (up to 1,000 runs) and tells each thing once, however often it looks; it forgets runs that ended well before it last looked and writes no longer waiting, so what it remembers stays small. A run you started yourself isn't news (`TestInv_NoticesAreToldOnce`). `heedle up` shows them as the system's notifications.
+A person who isn't watching should still hear when something needs them. `Watcher.Check` finds, on a task queue, each run a loom schedule started (Temporal's `TemporalScheduledById` names `loom-schedule-…`) that ended since it began watching, finished or not (a run that fails or times out pauses its schedule, and the notice says so; a canceled one doesn't), and each write waiting for approval in a run going now (`WritesQuery`, asked of at most 25 runs a look, `MaxRunsAsked`, each within 3 seconds). It reads every page of Temporal's list (up to 1,000 runs) and tells each thing once, however often it looks; it forgets runs that ended well before it last looked and writes no longer waiting, so what it remembers stays small. A run you started yourself isn't news (`TestInv_NoticesAreToldOnce`). `heedle up` shows them as the system's notifications. Given the store's records, a watcher also tells, once, of a schedule whose month is heading over its budget ([Know before you run](#know-before-you-run)).
 
 ## Costs and budgets
 
@@ -206,7 +206,7 @@ Before a run a schedule started does anything else, even the program check, `Run
 
 A budget can't stop a run already going, and one run can go over it: the check is before each run. Raising a budget (or removing it) resumes a schedule its budget paused, in the same update of the schedule, and its next run is checked against the new one; resuming it without raising it pauses it again at its next run while the month is still over. `-resume-next-month` makes a new month, in the schedule's time zone, resume a schedule its budget paused: the worker looks every five minutes (`ResumeBudgetsEvery`, `ResumeBudgetsLook`), so it resumes whether or not anyone watches (`TestInv_WorkerResumesBudgets`). The watcher tells, once, of a run its budget stopped, as a pause of that schedule (`TestInv_BudgetPauseIsToldOnce`, `TestE2E_BudgetPausesASchedule` on a real Temporal server). Anything that changes a schedule's action must keep its memo, budget included, as `SetBudget` does (the end-to-end test checks the rest of the memo survives).
 
-`loom costs -store DIR` prints a month (`-month 2026-11`; this one by default; months in `-tz`, UTC by default) by schedule, kind of call (`recorded`, `front door`, `retries`, `failed runs`) and model: runs, tokens and the estimate, "no price" where there's none (`TestInv_CostsCommand`).
+`loom costs -store DIR` prints a month (`-month 2026-11`; this one by default; months in `-tz`, UTC by default) by schedule, kind of call (`recorded`, `front door`, `retries`, `failed runs`) and model: runs, tokens and the estimate, "no price" where there's none (`TestInv_CostsCommand`). For the month now is in, it then says where each schedule with a budget is heading ([Know before you run](#know-before-you-run)).
 
 ## Know before you run
 
@@ -248,6 +248,33 @@ Usually (the median of its last 12 runs, 2026-11-20 to 2026-12-04): 33,000 token
 ```
 
 Every line with a dollar figure says "at most" or "est."; a bound is rounded up to the cent, never under; and a model with no price gets no dollar figure at all (`TestInv_AskPrintsTheEstimate`, which also keeps the lines above exact). A program that has never run says "Usually: nothing to go on yet." drawdown shows the same on a proposal's card and on New run, for the history the page is on ([drawdown → Know before you run](https://github.com/heedle-ai/drawdown/wiki/How-It-Works#know-before-you-run)): it asks its own server (`POST /api/estimate`), which uses the same `Estimator` on the same store.
+
+**Where the month is heading.** A schedule's budget is checked when its next run starts, so the first you would hear of it is the pause. `ForecastOf(records, schedule, prices, now)` says earlier, for a schedule with a budget, where its month is heading (`Forecasts` for all of them):
+
+| Field | What it is | Where it comes from |
+|---|---|---|
+| `Spent` | What its runs have used this month, estimated | Exactly the budget check's own sum: `RunsBetween` and `ExtrasBetween` of the schedule for the calendar month `now` is in, in the schedule's time zone (UTC for one that runs every so often), then `Cost`. Null if a step has no price or no counts; an upper bound (`SpentAtMost`) if a step can only be bounded, as the budget counts it |
+| `Runs`, `PerRun` | Its runs recorded this month, and their median estimate | The same records |
+| `Due` | The runs it still has this month | `RunsDue`, from its own times (below). None while it is paused |
+| `Projected`, `Over` | `Spent + Due × PerRun`, and whether that is at or over the budget | Arithmetic. Null, with `Why`, whenever a part isn't an estimate: a step with no price, a spend that is only a bound, runs still due but none recorded this month to take a median of, or times that can't be counted |
+
+`RunsDue` counts a schedule's times after `now` and before the month's end. Cron times are counted from the expression and its time zone, as Temporal's schedules read them: a time counts when its minute, hour, day of the month, month and day of the week (0 or 7 Sunday) are each among those its field names, all five (a day of the month and a day of the week are both required, not either, unlike classic cron); `N/STEP` is every `STEP` from `N` on; a time the clocks skip that day isn't one, and a time they repeat is one. On a real Temporal server, the next times Temporal itself lists for a dozen such schedules are exactly the first of those loom counts (`TestE2E_ForecastsOnARealServer`; days on which the clocks change are checked only against loom's own rule, `TestInv_RunsDueAreTheSchedulesOwnTimes`). An interval counts from when its schedule was made, so its times are counted on from its next run as Temporal lists it (`Schedule.Next`); with none known they can't be counted, and the forecast says so. It counts times, not what will happen at them: a run still going when the next is due skips it.
+
+**A forecast decides nothing.** It takes the clock as an argument and only reads (`Records` has no way to write), so the same records, the same schedule and the same clock give the same forecast, byte for byte (`TestInv_ForecastsAreAFunctionOfRecordsAndTheClock`). The budget check never looks at one: a schedule heading far over its budget still runs while what it has used is under it, and is paused exactly when what it has used reaches it, as before (`TestInv_ProjectionsNeverChangeBudgets`, which also keeps `budget.go` and `RunWorkflow` from mentioning forecasts at all). The median is of this month's recorded runs and nothing else: no weekdays, no trends, nothing learned.
+
+`loom costs`, after its table for the month now is in, asks Temporal (`-address`, `-queue`) for the schedules and prints a line for each that has a budget:
+
+```text
+where the month is heading, for each schedule with a budget (each in its own time zone):
+  news: $0.12 est. so far in December 2026 (UTC), 4 runs recorded; 27 runs still due; at this month's median of $0.03 est. a run, the month would end near $0.93 est.: over its $0.50 budget
+  digest: $0.03 est. so far in December 2026 (Europe/Lisbon), 1 run recorded; 4 runs still due; at this month's median of $0.03 est. a run, the month would end near $0.15 est.: within its $5.00 budget
+  odd: no estimate so far in December 2026 (UTC), 1 run recorded; no projection: 1 of its steps this month have no estimate (step n0: no price for claude-mythos-5-1); budget $1.00
+  idle: $0.00 est. so far in December 2026 (UTC), 0 runs recorded; no projection: no run of it is recorded this month yet, so there is nothing to project from; budget $2.00
+```
+
+Every dollar figure is an estimate and says so, but the budget, which is yours. Schedules and their budgets are Temporal's: if it can't be asked within three seconds, `loom costs` says so in a line and the costs above stand (`TestInv_CostsSayWhereTheMonthIsHeading`, which keeps the lines above exact). drawdown's Costs page shows the same ([drawdown → Costs](https://github.com/heedle-ai/drawdown/wiki/How-It-Works#costs)).
+
+**One notice.** A `Watcher` that is given the store's records (`Watcher.Records`, with `PricesFile`) tells, once, of a schedule on its queue whose month is heading over its budget and isn't there yet: "heedle: news is heading over its budget. At this month's median of $0.03 est. a run, with 27 runs still due, December 2026 would end near $0.93 est., over its $0.50 budget. It has used $0.12 est. so far, and pauses when it gets there." It links to the Schedules page. It is told once for a schedule, a month and a budget, however the projection moves afterwards; a new month, or a new budget, is news again. A schedule already at its budget isn't told of this way (its pause says so itself), nor a paused one. The watcher works this out at most every 15 minutes (`ForecastLook`), since it reads every budgeted schedule's month, and it pauses and writes nothing (`TestInv_HeadingOverBudgetIsToldOnce`; on a real Temporal server, `TestE2E_ForecastsOnARealServer`). **Planned:** `heedle up` giving its watcher the store, so this notice shows as a system notification; until then it is told to whoever calls `Watcher.Check` with `Records` set.
 
 ## Naming
 

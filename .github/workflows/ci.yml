@@ -93,3 +93,4 @@ jobs:
           grep -q -- '--- PASS: TestE2E_BudgetPausesASchedule' e2e.log
           grep -q -- '--- PASS: TestE2E_ScriptsFindTheRunsProgram' e2e.log
           grep -q -- '--- PASS: TestE2E_EstimatesOnARealServer' e2e.log
+          grep -q -- '--- PASS: TestE2E_ForecastsOnARealServer' e2e.log

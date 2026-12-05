@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -8,13 +9,17 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/client"
+
 	"github.com/heedle-ai/loom"
+	"github.com/heedle-ai/warp"
 )
 
 // Know before you run (roadmap 12.5): what a proposal's program may use
-// of Claude and how long it may take. Tokens are facts and dollars are
-// estimates: every dollar figure printed here says "at most" or "est.",
-// and a model with no price gets none.
+// of Claude and how long it may take, and where each budgeted schedule's
+// month is heading. Tokens are facts and dollars are estimates: every
+// dollar figure printed here says "at most" or "est.", and a model with
+// no price gets none.
 
 // atMostUSD is a bound in dollars, rounded up to the cent: never under.
 func atMostUSD(v float64) string {
@@ -144,4 +149,88 @@ func printEstimate(out io.Writer, e *loom.Estimate) {
 	for _, line := range EstimateLines(*e) {
 		fmt.Fprintln(out, printable(line))
 	}
+}
+
+// ForecastLine says where a schedule's month is heading, in one line.
+func ForecastLine(f loom.Forecast) string {
+	month := f.Month
+	if t, err := time.Parse("2006-01", f.Month); err == nil {
+		month = t.Format("January 2006")
+	}
+	spent := "no estimate so far"
+	switch {
+	case f.Spent != nil && f.SpentAtMost:
+		spent = "at most " + atMostUSD(*f.Spent) + " est. so far"
+	case f.Spent != nil:
+		spent = usd(*f.Spent) + " est. so far"
+	}
+	line := fmt.Sprintf("%s: %s in %s (%s), %s recorded", f.Schedule, spent, month, f.Zone, howMany(f.Runs, "run", "runs"))
+	switch {
+	case f.Projected == nil:
+		return line + fmt.Sprintf("; no projection: %s; budget $%.2f", f.Why, f.Budget)
+	case f.Paused:
+		line += "; paused, so no run is due"
+	case f.Due == 0:
+		line += "; no run still due this month"
+	default:
+		line += fmt.Sprintf("; %s still due; at this month's median of %s est. a run, the month would end near %s est.", howMany(f.Due, "run", "runs"), usd(*f.PerRun), usd(*f.Projected))
+	}
+	if f.Over {
+		return line + fmt.Sprintf(": over its $%.2f budget", f.Budget)
+	}
+	return line + fmt.Sprintf(": within its $%.2f budget", f.Budget)
+}
+
+// schedulesWithin is how long loom costs waits for Temporal's schedules.
+const schedulesWithin = 3 * time.Second
+
+// listSchedules asks Temporal for the queue's schedules; a variable for tests.
+var listSchedules = func(ctx context.Context, address, queue string) ([]loom.Schedule, error) {
+	c, err := client.NewLazyClient(client.Options{HostPort: address})
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(ctx, schedulesWithin)
+	defer cancel()
+	return loom.Schedules(ctx, c, queue)
+}
+
+// heading prints, after loom costs' table, where the month is heading for
+// each schedule with a budget: only when the month asked for is the one
+// now is in. Schedules and their budgets are Temporal's, so without it
+// this says so, and the costs above stand as they are.
+func heading(ctx context.Context, out io.Writer, store, month, zone, pricesFile, address, queue string, now time.Time) error {
+	loc := time.UTC
+	if zone != "" {
+		var err error
+		if loc, err = time.LoadLocation(zone); err != nil {
+			return err
+		}
+	}
+	if month != "" && month != now.In(loc).Format("2006-01") {
+		return nil // another month: it is going nowhere
+	}
+	ss, err := listSchedules(ctx, address, queue)
+	if err != nil {
+		fmt.Fprintf(out, "where the month is heading: schedules and their budgets are Temporal's, which can't be asked at %s now\n", address)
+		return nil
+	}
+	s, err := warp.Open(ctx, store)
+	if err != nil {
+		return err
+	}
+	prices, _ := loom.ReadPrices(pricesFile) // a file that can't be used: costs has said so
+	fs, err := loom.Forecasts(ctx, s, ss, prices, now)
+	if err != nil {
+		return err
+	}
+	if len(fs) == 0 {
+		return nil // no schedule has a budget
+	}
+	fmt.Fprintln(out, "where the month is heading, for each schedule with a budget (each in its own time zone):")
+	for _, f := range fs {
+		fmt.Fprintln(out, "  "+printable(ForecastLine(f)))
+	}
+	return nil
 }

@@ -72,7 +72,7 @@ const usage = `usage:
   loom images     [-keep REF ...] [-prune]
   loom schedule  -name NAME (-every DURATION | -cron "M H DOM MON DOW" [-tz ZONE]) [-budget USD [-resume-next-month]] [-address HOST:PORT] [-queue NAME] [-ref REF] [-store DIR] [-allow-act] (PROGRAM | -f FILE)
   loom schedules [-address HOST:PORT] [-pause NAME | -resume NAME | -delete NAME | -run NAME | -name NAME -budget USD [-resume-next-month]]
-  loom costs   -store DIR [-month YYYY-MM] [-tz ZONE] [-prices FILE]
+  loom costs   -store DIR [-month YYYY-MM] [-tz ZONE] [-prices FILE] [-address HOST:PORT] [-queue NAME]
 `
 
 // Run runs one loom command: args are the command's name and its
@@ -532,7 +532,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if *store == "" || fs.NArg() != 0 {
 			return errors.New("costs needs -store DIR\n" + usage)
 		}
-		return costs(ctx, out, *store, *month, *tz, *pricesFile, time.Now())
+		now := time.Now()
+		if err := costs(ctx, out, *store, *month, *tz, *pricesFile, now); err != nil {
+			return err
+		}
+		// And where each budgeted schedule's month is heading (roadmap 12.5).
+		return heading(ctx, out, *store, *month, *tz, *pricesFile, *address, *queue, now)
 
 	case "beliefs":
 		if *store == "" || fs.NArg() != 0 {
