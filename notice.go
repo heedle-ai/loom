@@ -12,6 +12,8 @@ import (
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
+
+	"github.com/heedle-ai/pirn"
 )
 
 // Notices are what to tell a person who isn't watching: a scheduled run
@@ -179,11 +181,23 @@ func (w *Watcher) Check(ctx context.Context) ([]Notice, error) {
 			continue
 		}
 		for _, h := range wheels {
+			if h.By == pirn.ByPerson {
+				continue // they took the wheel themselves (roadmap 12.3): they know
+			}
 			key := "wheel:" + wf + "/" + h.ID
 			waiting[key] = true
 			if _, ok := w.told[key]; !ok {
-				out = append(out, Notice{Key: key, Workflow: wf, Run: run,
-					Title: "heedle needs you", Body: fmt.Sprintf("Claude says: “%s” From step %s. Take the wheel on the run page.", clipNotice(h.Reason), h.Node)})
+				body := fmt.Sprintf("Claude says: “%s” From step %s. Take the wheel on the run page.", clipNotice(h.Reason), h.Node)
+				if h.By == pirn.ByRule {
+					// A rule stopped the step (roadmap 12.3): its reason is
+					// heedle's own, by the rule's name, never the beat's text.
+					why, known := pirn.RuleReasons[h.Rule]
+					if !known {
+						why = "The step stopped for you by itself."
+					}
+					body = fmt.Sprintf("%s From step %s. Take the wheel on the run page.", why, h.Node)
+				}
+				out = append(out, Notice{Key: key, Workflow: wf, Run: run, Title: "heedle needs you", Body: body})
 			}
 			w.told[key] = now
 		}
