@@ -28,7 +28,7 @@ The modules refer to each other by relative path until they're published:
 
 ```bash
 mkdir -p ~/src/heedle-ai && cd ~/src/heedle-ai
-for r in weft draft shuttle warp bobbin reed pirn treadle loom; do git clone https://github.com/heedle-ai/$r.git; done
+for r in weft draft shuttle warp bobbin reed pirn treadle sley loom; do git clone https://github.com/heedle-ai/$r.git; done
 cd loom
 go test -race ./...
 ```

@@ -14,5 +14,5 @@ A run is two existing pieces in sequence: shuttle's `PlanWorkflow`, then a `Reco
 Documentation: **[wiki](https://github.com/heedle-ai/loom/wiki)**
 
 ```bash
-go test -race ./...   # clone weft, draft, shuttle and warp next to this repo first
+go test -race ./...   # clone weft, draft, shuttle, warp and sley next to this repo first
 ```
