@@ -171,6 +171,20 @@ An act step that went through once keeps its actions as a script in its record, 
 
 A replay changes nothing loom does with the run: it is the same act step, recorded like any other, its sends asked about like any other ([Forms wait for you](#the-front-door-ask)). Its usage is Claude's part only: a step that replayed the whole script has no tokens and says `replayed: "all"`, and one that handed over says `"part"` (`TestInv_UsageSaysReplayed`); the Costs page shows it.
 
+## Searching past runs
+
+`loom search -store DIR "tiles in Lisbon"` (`heedle search`; `-ref` for another history) finds the runs by what their steps said (roadmap 12.4, `Search`). It reads the latest records as they are, each one's `program.draft` and `outputs/`, in which a person's details are placeholders already, and [sley](https://github.com/heedle-ai/sley)'s `Rank` (Okapi BM25 over lower-cased words) says which runs hold any of the query's words and orders them, best first. An output that is a JSON object with a string `text` (Claude's answer, a page) is searched by that text, with its `title` and `url`: never by its model, token counts or screenshots. Each run found comes with its commit, time, workflow and run, its program, the step that said the most of the words and a line of it around the first:
+
+```text
+937cb5996e95  2026-12-02 09:30  wf run-b
+  (pipe (echo "museums") echo)
+  n1: The best tiles in Lisbon: tiles, tiles.
+```
+
+A search is bounded, and says when a bound stopped it early (`Found.Stopped`, printed after the runs): a query of 1 to 200 bytes of text (`MaxSearchQuery`), at most 50 runs (`MaxSearchResults`), the latest 500 records of the history (`MaxSearchWalk`), no output over 256 KiB (`MaxSearchOutput`) and at most 8 MiB read in all (`MaxSearchBytes`) (`TestInv_SearchIsBounded`). It only reads: no ref moves and nothing is written, and what it has of a store (`SearchStore`: `Resolve`, `Log`, `Files`, `Blobs`) has no way to write (`TestInv_SearchChangesNothing`). The same query over the same records gives the same answer (`TestInv_SearchFindsRunsByWhatStepsSaid`, `TestInv_SearchCommand`). drawdown's palette lists the same runs (`SearchOptions.StepsOnly`, since it searches programs itself), keeping which files each record holds between searches (`SearchCache`: a record's tree never changes).
+
+**Git doesn't do the finding yet.** The plan was `git grep` over the records, so Git would narrow them before anything is read. warp has no call that searches, and loom starts no process of its own (`TestInv_OnlyWarpRunsGit`), so loom finds with what warp gives: one `Log`, the files of each record (`Files`, the costly part: two git processes a record) and one batch of `Blobs`. That is why the walk is 500 records. **Planned:** a `Grep` in warp, after which the walk can grow.
+
 ## Notices
 
 A person who isn't watching should still hear when something needs them. `Watcher.Check` finds, on a task queue, each run a loom schedule started (Temporal's `TemporalScheduledById` names `loom-schedule-…`) that ended since it began watching, finished or not (a run that fails or times out pauses its schedule, and the notice says so; a canceled one doesn't), and each write waiting for approval in a run going now (`WritesQuery`, asked of at most 25 runs a look, `MaxRunsAsked`, each within 3 seconds). It reads every page of Temporal's list (up to 1,000 runs) and tells each thing once, however often it looks; it forgets runs that ended well before it last looked and writes no longer waiting, so what it remembers stays small. A run you started yourself isn't news (`TestInv_NoticesAreToldOnce`). `heedle up` shows them as the system's notifications.

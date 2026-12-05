@@ -198,6 +198,14 @@ go run ./cmd/loom schedules -name weekday-digest -budget 10
 go run ./cmd/loom schedules -delete weekday-digest
 ```
 
+## Find a run by what it said
+
+```bash
+go run ./cmd/loom search -store ~/heedle-store.git "the port is closed"
+```
+
+It prints the runs on `refs/loom/runs` (`-ref` for another history) whose steps said any of those words, best first, each with its commit, time, workflow and run, its program and the step's line; then, if it stopped early, why ([Searching past runs](How-It-Works#searching-past-runs)). It only reads the store.
+
 ## Troubleshooting
 
 | Symptom | Cause |
