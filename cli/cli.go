@@ -73,7 +73,7 @@ const usage = `usage:
   loom images     [-keep REF ...] [-prune]
   loom schedule  -name NAME (-every DURATION | -cron "M H DOM MON DOW" [-tz ZONE]) [-budget USD [-resume-next-month]] [-address HOST:PORT] [-queue NAME] [-ref REF] [-store DIR] [-allow-act] (PROGRAM | -f FILE)
   loom schedules [-address HOST:PORT] [-pause NAME | -resume NAME | -delete NAME | -run NAME | -name NAME -budget USD [-resume-next-month]]
-  loom costs   -store DIR [-month YYYY-MM] [-tz ZONE] [-prices FILE]
+  loom costs   -store DIR [-month YYYY-MM] [-tz ZONE] [-prices FILE] [-address HOST:PORT] [-queue NAME]
 `
 
 // Run runs one loom command: args are the command's name and its
@@ -245,6 +245,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			}
 			return loom.CheckReady(ctx, p, lib, loom.Worker{Connectors: cs, Keys: agent.Vault, Agents: agent.Image != "", Browsers: *browserImage != "", BrowserAgents: *browserAgentImage != ""})
 		}, MemoryFile: *memoryFile}
+		// A proposal says what it may use and take, from this worker's
+		// records, model and prices, and Temporal's times (roadmap 12.5).
+		writer.Estimate = loom.Estimator{Records: s, Times: loom.TemporalTimes{Client: c}, Model: *askModel, PricesFile: *pricesFile}.Estimate
 		loom.RegisterWriter(w, writer)
 		loom.RegisterAsk(w, writer)
 		fmt.Fprintf(out, "worker on queue %q, recording to %s\n", *queue, s.Dir())
@@ -445,7 +448,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return fmt.Errorf("connect to Temporal at %s: %w (is heedle up running?)", *address, err)
 		}
 		defer c.Close()
-		p, err := loom.Ask(ctx, c, *queue, loom.AskRequest{Request: fs.Arg(0), Today: time.Now().Format("2006-01-02"), TimeZone: localZone()})
+		p, err := loom.Ask(ctx, c, *queue, loom.AskRequest{Request: fs.Arg(0), Today: time.Now().Format("2006-01-02"), TimeZone: localZone(), Ref: *ref})
 		if err != nil {
 			return err
 		}
@@ -530,7 +533,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if *store == "" || fs.NArg() != 0 {
 			return errors.New("costs needs -store DIR\n" + usage)
 		}
-		return costs(ctx, out, *store, *month, *tz, *pricesFile, time.Now())
+		now := time.Now()
+		if err := costs(ctx, out, *store, *month, *tz, *pricesFile, now); err != nil {
+			return err
+		}
+		// And where each budgeted schedule's month is heading (roadmap 12.5).
+		return heading(ctx, out, *store, *month, *tz, *pricesFile, *address, *queue, now)
 
 	case "search": // find runs by what their steps said (roadmap 12.4): search.go
 		if *store == "" || fs.NArg() != 1 {
@@ -1287,6 +1295,8 @@ func printProposal(out io.Writer, p loom.Proposal) {
 			fmt.Fprintln(out, line)
 		}
 	}
+	// What it may use and take, before it runs (roadmap 12.5).
+	printEstimate(out, p.Estimate)
 }
 
 // readinessLines says, a line each, what a proposal needs and whether
