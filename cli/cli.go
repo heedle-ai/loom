@@ -1251,6 +1251,10 @@ func printProposal(out io.Writer, p loom.Proposal) {
 	for _, r := range p.Remember {
 		fmt.Fprintf(out, "\nheedle could remember: %s\n  nothing is remembered until you say so: heedle memory -add %s\n", printable(r), shellWord(r))
 	}
+	if n := len(p.Offered); n > 0 {
+		// Roadmap 12.4: with many skills, Claude saw only the ones that fit.
+		fmt.Fprintf(out, "\nClaude was offered the %d skills that fit this request best, not all of them: %s\n", n, printable(strings.Join(p.Offered, ", ")))
+	}
 	if p.Program == "" && p.Skill == "" {
 		return // only something to remember
 	}
