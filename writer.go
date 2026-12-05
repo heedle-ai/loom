@@ -111,6 +111,10 @@ type Writer struct {
 	// Ledger, if set, is the store whose usage ledger counts every
 	// front-door ask (AskActivity; roadmap 10.4.1).
 	Ledger *warp.Store
+	// Estimate, if set, tells Ask what a proposal's program may use and
+	// take before it runs, from this worker's records, model and prices
+	// (Estimator.Estimate; roadmap 12.5).
+	Estimate func(ctx context.Context, in RunInput) (Estimate, error)
 }
 
 // ErrNoProgram is a description Claude couldn't write a compiling program
