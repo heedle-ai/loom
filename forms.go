@@ -159,8 +159,10 @@ func DecideForm(ctx context.Context, c client.Client, workflowID string, d FormD
 
 // PendingWheels are the act steps of run workflowID waiting for a person
 // to take the wheel (roadmap 9.10), read from their heartbeats (its plan,
-// "<run>/plan"): each with Claude's reason. Driving the browser isn't
-// through Temporal: only the machine whose worker runs the step can.
+// "<run>/plan"): each with who asked for it (By: Claude, with its reason,
+// or the person themselves, roadmap 12.3). Driving the browser, and
+// asking for its wheel, isn't through Temporal: only the machine whose
+// worker runs the step can.
 func PendingWheels(ctx context.Context, c client.Client, workflowID string) ([]pirn.ActWheel, error) {
 	d, err := c.DescribeWorkflowExecution(ctx, workflowID+"/plan", "")
 	if err != nil {

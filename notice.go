@@ -12,6 +12,8 @@ import (
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
+
+	"github.com/heedle-ai/pirn"
 )
 
 // Notices are what to tell a person who isn't watching: a scheduled run
@@ -179,6 +181,9 @@ func (w *Watcher) Check(ctx context.Context) ([]Notice, error) {
 			continue
 		}
 		for _, h := range wheels {
+			if h.By == pirn.ByPerson {
+				continue // they took the wheel themselves (roadmap 12.3): they know
+			}
 			key := "wheel:" + wf + "/" + h.ID
 			waiting[key] = true
 			if _, ok := w.told[key]; !ok {

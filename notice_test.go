@@ -104,8 +104,13 @@ func TestInv_NoticesAreToldOnce(t *testing.T) {
 		Pending: &pirn.ActPending{ID: "f00d", Node: "n2", Summary: "Name Ada, email ada@example.org.", URL: "https://forms.example.org/x"},
 		// And one waits for a person to take the wheel (roadmap 9.10).
 		Wheel: &pirn.ActWheel{ID: "beef", Node: "n2", Reason: "The form asks me to sign in.", URL: "https://forms.example.org/x"}})
+	// A step whose wheel the person took themselves is theirs already:
+	// nothing to tell (roadmap 12.3).
+	taken, _ := dc.ToPayloads(pirn.ActBeat{Frame: reed.Frame{URL: "https://forms.example.org/y", JPEG: []byte{0xff, 0xd8}}, Take: strings.Repeat("a", 32),
+		Wheel: &pirn.ActWheel{ID: "cafe", Node: "n3", Reason: pirn.TakenReason, URL: "https://forms.example.org/y", By: pirn.ByPerson}})
 	c.On("DescribeWorkflowExecution", mock.Anything, "loom-e/plan", "").Return(&workflowservice.DescribeWorkflowExecutionResponse{
-		PendingActivities: []*workflow.PendingActivityInfo{{ActivityType: &common.ActivityType{Name: pirn.ActActivityName}, HeartbeatDetails: beat}},
+		PendingActivities: []*workflow.PendingActivityInfo{{ActivityType: &common.ActivityType{Name: pirn.ActActivityName}, HeartbeatDetails: beat},
+			{ActivityType: &common.ActivityType{Name: pirn.ActActivityName}, HeartbeatDetails: taken}},
 	}, nil)
 	none, _ := dc.ToPayloads(map[string]bool{})
 	c.On("QueryWorkflow", mock.Anything, "loom-e", "", loom.FormsQuery).Return(encoded{none}, nil)
@@ -129,6 +134,10 @@ func TestInv_NoticesAreToldOnce(t *testing.T) {
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") || got[0].Workflow != "loom-a-2026" || got[0].Run != "r1" || got[3].Workflow != "loom-e" {
 		t.Errorf("notices:\n%s", strings.Join(lines, "\n"))
+	}
+	// Both steps wait for a person, and each says who asked.
+	if ws, err := loom.PendingWheels(ctx, c, "loom-e"); err != nil || len(ws) != 2 || ws[0].By != "" || ws[1].By != pirn.ByPerson {
+		t.Errorf("waiting for a person: %+v %v", ws, err)
 	}
 	if !strings.Contains(l.queries[0], "TaskQueue = 'loom'") {
 		t.Errorf("query %q", l.queries[0])
