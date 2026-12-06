@@ -320,11 +320,18 @@ func (w *Watcher) clock() time.Time {
 	return time.Now()
 }
 
+// ErrForecast: a watcher couldn't work out where budgets are heading, or
+// couldn't keep what it told of them, though Temporal answered. Check's
+// other errors are Temporal's.
+var ErrForecast = errors.New("loom: where budgets are heading")
+
 // forecasts tells, once for each schedule, month and budget, of a
 // schedule on the watcher's queue whose month is heading over its budget
-// (Forecast.Notice). It looks at most every ForecastLook, and only if the
+// (Forecast.Notice): once however often the watcher is started again, if
+// it has a ToldFile. It looks at most every ForecastLook, and only if the
 // watcher has Records. It reads Temporal's schedules and the store, and
-// changes neither: a forecast never pauses a schedule.
+// changes neither: a forecast never pauses a schedule. An error that
+// isn't Temporal's is an ErrForecast.
 func (w *Watcher) forecasts(ctx context.Context) ([]Notice, error) {
 	now := w.clock()
 	if w.Records == nil || (!w.forecastAt.IsZero() && now.Sub(w.forecastAt) < ForecastLook) {
@@ -338,10 +345,22 @@ func (w *Watcher) forecasts(ctx context.Context) ([]Notice, error) {
 	prices, _ := ReadPrices(w.PricesFile) // a file that can't be used: the built-in prices, as everywhere
 	fs, err := Forecasts(ctx, w.Records, ss, prices, now)
 	if err != nil {
-		return nil, fmt.Errorf("loom: where budgets are heading: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrForecast, err)
+	}
+	if w.ToldFile != "" && !w.toldRead {
+		// What a watcher before this one told. Read only now, with the
+		// schedules and their months in hand, so nothing is told twice
+		// and what is out of date is forgotten below.
+		for k, at := range readTold(w.ToldFile) {
+			if _, ok := w.told[k]; !ok {
+				w.told[k] = at
+			}
+		}
+		w.toldRead = true
 	}
 	var out []Notice
 	current := map[string]bool{}
+	changed := false
 	for _, f := range fs {
 		current[f.noticeKey()] = true
 		n, ok := f.Notice()
@@ -349,13 +368,24 @@ func (w *Watcher) forecasts(ctx context.Context) ([]Notice, error) {
 			continue
 		}
 		w.told[n.Key] = now
-		out = append(out, n)
+		out, changed = append(out, n), true
 	}
 	// Last month's, a changed budget's and a deleted schedule's are forgotten.
 	for k := range w.told {
 		if strings.HasPrefix(k, "forecast:") && !current[k] {
 			delete(w.told, k)
+			changed = true
 		}
+	}
+	if w.ToldFile != "" && (changed || w.toldUnkept) {
+		// The notices are told whether or not they can be kept: a file
+		// that can't be written costs a second telling after a restart,
+		// never a notice.
+		if err := writeTold(w.ToldFile, w.told); err != nil {
+			w.toldUnkept = true
+			return out, fmt.Errorf("%w: what was told can't be kept, so it may be told again when this starts again: %w", ErrForecast, err)
+		}
+		w.toldUnkept = false
 	}
 	return out, nil
 }

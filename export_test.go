@@ -37,3 +37,10 @@ func SetNoteRecorded(f func(context.Context, *warp.Store, string, string, string
 
 // LastTry exposes when Record gives up noting a record.
 var LastTry = lastTry
+
+// ReadTold and WriteTold expose how a Watcher keeps the budget notices it
+// has told in its ToldFile.
+var (
+	ReadTold  = readTold
+	WriteTold = writeTold
+)
