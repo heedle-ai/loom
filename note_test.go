@@ -40,3 +40,39 @@ func TestInv_AWordForClaudeIsHeldToAMemorysRule(t *testing.T) {
 		t.Errorf("pirn bounds a word at %d characters, a memory is %d", pirn.MaxNote, loom.MaxMemoryText)
 	}
 }
+
+// TestInv_AWordForClaudeGivesNoCode: a word for Claude is held to more
+// than a memory is, because it is written beside a sign-in: a code given
+// in it (digits after "code", or before it), a card's security code with
+// no "is" or colon, and a sign-in written as a name and what follows it
+// are refused, without being repeated; a word that only speaks of a code
+// or a sign-in goes. (Review of roadmap 12.3, finding 7: "the code is
+// 482913" and "cvv 123" went to Claude and the record, though LOOM-1232
+// said a code is refused.)
+func TestInv_AWordForClaudeGivesNoCode(t *testing.T) {
+	for _, bad := range []string{
+		"the code is 482913", "code 4829", "Code: 12345678", "use code 482 913 from my phone", "482913 is the code", "otp 482913", "the one-time code was 7731, entered",
+		"cvv 123", "CVC 1234", "cvv2: 123", "login: ada / Tr0ub4dor&3", "username: ada | hunter2", "user=ada/hunter2",
+	} {
+		err := loom.CheckNote(bad)
+		if err == nil {
+			t.Errorf("%q went through", bad)
+			continue
+		}
+		if strings.Contains(err.Error(), bad) || strings.Contains(err.Error(), "4829") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("the refusal repeats the word: %v", err)
+		}
+	}
+	for _, ok := range []string{
+		"I entered the code myself", "signed in with the code from my phone; carry on", "the promo code field is optional", "sign in is done, carry on from the basket",
+		"login: done", "pick the 2026 plan, not the 2025 one", "use the second address, number 1200", "the security code box can stay empty", "postcode is in the second box",
+	} {
+		if err := loom.CheckNote(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	// A memory's rule is unchanged: only a word for Claude is held to this.
+	if why := loom.LooksSecret("the code is 482913"); why != "" {
+		t.Errorf("LooksSecret changed for memories: %q", why)
+	}
+}
