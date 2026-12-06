@@ -44,3 +44,6 @@ var (
 	ReadTold  = readTold
 	WriteTold = writeTold
 )
+
+// ClaudeKinds exposes which activities are Claude steps, and of what kind.
+var ClaudeKinds = claudeKinds
