@@ -47,3 +47,18 @@ var (
 
 // ClaudeKinds exposes which activities are Claude steps, and of what kind.
 var ClaudeKinds = claudeKinds
+
+// SearchByWalking is Search as it found before warp could grep: every
+// record read, none found by git.
+func SearchByWalking(ctx context.Context, s SearchStore, ref, query string, opt SearchOptions) (Found, error) {
+	return search(ctx, s, ref, query, opt, false)
+}
+
+// Needles exposes what a search has git look for.
+func Needles(query string) ([]string, bool) {
+	words := map[string]bool{}
+	for _, w := range searchWords(query) {
+		words[w] = true
+	}
+	return needles(words)
+}
