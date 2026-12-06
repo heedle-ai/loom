@@ -78,7 +78,7 @@ jobs:
         run: go vet ./...
       - name: test
         working-directory: loom
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...   # macOS runs the suite's git processes slowly: past go test's ten minutes since roadmap 12
       - name: invariants
         working-directory: loom
         run: bash .github/invariants.sh
