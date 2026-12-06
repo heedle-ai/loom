@@ -99,7 +99,7 @@ func EstimateLines(e loom.Estimate) []string {
 			out = append(out, fmt.Sprintf("  %s left out: a step with no counts.", howMany(n, "run", "runs")))
 		}
 		if t := u.Time; t != nil {
-			out = append(out, fmt.Sprintf("  It takes about %s (est.): its long pole, %s, at each step's median time, from the %s Temporal still has.",
+			out = append(out, fmt.Sprintf("  It takes about %s (est.): the slowest step of each layer, %s, at its median time, from the %s Temporal still has.",
 				took(t.Ms), strings.Join(t.Path, " then "), howMany(t.Runs, "run", "runs")))
 		} else {
 			out = append(out, "  No time: "+u.NoTime+".")
