@@ -90,12 +90,19 @@ type StepUsual struct {
 	Ms       *int64   `json:"ms,omitempty"`
 }
 
-// UsualTime is how long the program usually takes: the length, in
-// milliseconds, of the plan's long pole (shuttle's CriticalPath) when
-// each step takes its median time, and the steps on it. It is from the
-// Runs of the runs read that Temporal still has. A run can take longer
-// than its long pole: shuttle waits for a whole layer of steps before
-// the next.
+// UsualTime is how long a run of the program usually takes, in
+// milliseconds: what shuttle's Workflow takes when each step takes its
+// median time (shuttle's RunTime). Workflow runs a plan layer by layer
+// and waits for a whole layer of steps before the next, so that is each
+// layer's slowest step, one after another: Ms is their medians added up,
+// and Path those steps, in order (a layer none of whose steps has a time
+// is left out). It is from the Runs of the runs read that Temporal still
+// has.
+//
+// It is not the plan's long pole (shuttle's CriticalPath), which a run is
+// never shorter than and can be several times longer than. And it counts
+// the plan's steps only: loom's own before and after them (the budget
+// check, the record) aren't in it.
 type UsualTime struct {
 	Runs int      `json:"runs"`
 	Ms   int64    `json:"ms"`
@@ -259,15 +266,22 @@ func UsualOf(p plan.Plan, runs []RunUsage, times []map[string]time.Duration, pri
 		u.Steps = append(u.Steps, s)
 	}
 	if len(times) > 0 {
-		path, length, err := p.CriticalPath(d)
+		waits, total, err := p.RunTime(d)
 		if err != nil {
 			u.NoTime = "no time: " + err.Error()
 			return u
 		}
-		u.Time = &UsualTime{Runs: len(times), Ms: length.Milliseconds(), Path: make([]string, len(path))}
-		for i, id := range path {
-			u.Time.Path[i] = string(id)
+		t := &UsualTime{Runs: len(times), Ms: total.Milliseconds(), Path: []string{}}
+		for _, id := range waits {
+			if _, ok := d[id]; ok {
+				t.Path = append(t.Path, string(id))
+			}
 		}
+		if len(t.Path) == 0 {
+			u.NoTime = "no time: Temporal's histories of these runs have none of this plan's steps"
+			return u
+		}
+		u.Time = t
 	}
 	return u
 }

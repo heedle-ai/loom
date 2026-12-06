@@ -33,7 +33,7 @@ func dollarLinesAreMarked(t *testing.T, out string) {
 // TestInv_AskPrintsTheEstimate: heedle ask prints, under a proposal,
 // what its program may use before it runs: "at most", from its steps'
 // limits, saying it bounds what Claude writes and not the whole cost;
-// and "usually", the medians of its last runs with the long pole's time
+// and "usually", the medians of its last runs with the time a run takes
 // and step by step, or that there is nothing to go on yet. Every line
 // with a dollar figure says "at most" or "est.", a bound is rounded up,
 // and a model with no price gets no dollar figure at all. A proposal
@@ -57,7 +57,7 @@ func TestInv_AskPrintsTheEstimate(t *testing.T) {
 		"What Claude reads has no limit of the program's, so this is not a limit on the whole cost.",
 		"Usually (the median of its last 12 runs, 2026-11-20 to 2026-12-04): 33,000 tokens in and 3,300 out, $0.10 est. a run.",
 		"1 run left out: a step with no counts.",
-		"It takes about 1 min 22 s (est.): its long pole, n0 then n1, at each step's median time, from the 3 runs Temporal still has.",
+		"It takes about 1 min 22 s (est.): the slowest step of each layer, n0 then n1, at its median time, from the 3 runs Temporal still has.",
 		"In 2 runs an act step replayed its form without Claude.",
 		"n0  ask  3,000 in, 300 out, $0.01 est.  2.1 s",
 		"n1  agent  30,000 in, 3,000 out, $0.09 est.  1 min 20 s  replayed in 2",

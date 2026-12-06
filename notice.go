@@ -63,6 +63,14 @@ type Watcher struct {
 	PricesFile string
 	Now        func() time.Time
 	forecastAt time.Time // when it last worked out where budgets are heading
+	// ToldFile, if set, is a file the watcher keeps the budgets it has
+	// told of in (told.go), so a watcher started again tells none of them
+	// twice. Only the watcher writes it.
+	ToldFile string
+	toldRead bool // ToldFile has been read
+	// toldUnkept: the last write of ToldFile failed, so the next look
+	// writes it whether or not anything changed.
+	toldUnkept bool
 }
 
 // Check returns everything there is to tell that it hasn't told before,
