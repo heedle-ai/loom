@@ -269,8 +269,8 @@ func (f *stepTimes) StepTimes(_ context.Context, wf, run string) (map[string]tim
 
 // TestInv_TimesComeOnlyFromTemporal: records hold no times, so an
 // estimate's times are only what Temporal still has of the runs' own
-// histories: each step's median over those runs, and for the program the
-// plan's long pole at those medians (shuttle's CriticalPath), saying how
+// histories: each step's median over those runs, and for the program
+// what a run takes at those medians (shuttle's RunTime), saying how
 // many runs it is from. With no history left, with Temporal unreachable,
 // or with nobody to ask, there is no time at all, and the estimate says
 // why: one is never worked out from when records were made. (Roadmap
@@ -292,13 +292,13 @@ func TestInv_TimesComeOnlyFromTemporal(t *testing.T) {
 	if u.Time == nil || u.Time.Runs != 3 || u.NoTime != "" || len(have.asked) != 5 || have.asked[0] != "wf/r4" {
 		t.Fatalf("time %+v %q, asked %v", u.Time, u.NoTime, have.asked)
 	}
-	// n0 beside n1, then n2: the long pole is n1, n2 at their medians.
+	// n0 beside n1, then n2: a run waits for n1, then n2, at their medians.
 	if u.Time.Ms != 80200 || !reflect.DeepEqual(u.Time.Path, []string{"n1", "n2"}) || *u.Steps[0].Ms != 3000 || *u.Steps[1].Ms != 80000 || *u.Steps[2].Ms != 200 {
 		t.Errorf("time %+v, steps %s", u.Time, jsonOf(u.Steps))
 	}
 	p := must(loom.Compile(ctx, claudeRegistry(t), usualProgram))
-	if path, length, err := p.CriticalPath(map[plan.NodeID]time.Duration{"n0": 3 * sec, "n1": 80 * sec, "n2": 200 * time.Millisecond}); err != nil || length.Milliseconds() != u.Time.Ms || len(path) != len(u.Time.Path) {
-		t.Errorf("not shuttle's long pole: %v %s %v", path, length, err)
+	if waits, total, err := p.RunTime(map[plan.NodeID]time.Duration{"n0": 3 * sec, "n1": 80 * sec, "n2": 200 * time.Millisecond}); err != nil || total.Milliseconds() != u.Time.Ms || len(waits) != len(u.Time.Path) {
+		t.Errorf("not shuttle's RunTime: %v %s %v", waits, total, err)
 	}
 	for name, tc := range map[string]struct {
 		times loom.Times
@@ -445,8 +445,8 @@ func TestInv_EstimatesAreAFunctionOfTheRecords(t *testing.T) {
 // reads, and is never the whole cost of a run; "usually" is never the
 // median of only the runs that could be priced, and leaves out attempts
 // that were tried again; times aren't in records and are never worked
-// out from them; and a run can take longer than its long pole. (Roadmap
-// 12.5.)
+// out from them; and the time is what a run takes, not its long pole.
+// (Roadmap 12.5.)
 func TestInv_EstimatesSayWhatTheyAreNot(t *testing.T) {
 	b, err := os.ReadFile("docs/wiki/How-It-Works.md")
 	if err != nil {
@@ -460,7 +460,7 @@ func TestInv_EstimatesSayWhatTheyAreNot(t *testing.T) {
 		"Attempts that were tried again, and runs that failed, are in the usage ledger and on the Costs page, not in \"usually\"",
 		"**Times aren't in records.**",
 		"one is never worked out from when records were made",
-		"A run can take longer than its long pole",
+		"It is not the plan's long pole",
 		"nothing is learned or fitted",
 	} {
 		if !strings.Contains(string(b), want) {

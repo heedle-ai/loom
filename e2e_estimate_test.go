@@ -22,7 +22,7 @@ import (
 // Temporal's own histories of those runs (each run's history names its
 // plan's execution, though all three share a workflow ID): every step
 // has a median time, the step that takes 300 ms takes at least that, and
-// the program's time is its plan's long pole. Asked through the front
+// the program's time is its steps', one after another. Asked through the front
 // door, a proposal carries its estimate from the worker: "at most"
 // before its program has run, and "usually", with times, once it has, on
 // the history the request names. A run Temporal never had has no times,
