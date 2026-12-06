@@ -177,7 +177,7 @@ A replay changes nothing loom does with the run: it is the same act step, record
 
 ## Searching past runs
 
-`loom search -store DIR "tiles in Lisbon"` (`heedle search`; `-ref` for another history) finds the runs by what their steps said (roadmap 12.4, `Search`). It reads the latest records as they are, each one's `program.draft` and `outputs/`, in which a person's details are placeholders already, and [sley](https://github.com/heedle-ai/sley)'s `Rank` (Okapi BM25 over lower-cased words) says which runs hold any of the query's words and orders them, best first. An output that is a JSON object with a string `text` (Claude's answer, a page) is searched by that text, with its `title` and `url`: never by its model, token counts or screenshots. Each run found comes with its commit, time, workflow and run, its program, the step that said the most of the words and a line of it around the first:
+`loom search -store DIR "tiles in Lisbon"` (`heedle search`; `-ref` for another history) finds the runs by what their steps said (roadmap 12.4, `Search`). **Git finds:** one `git grep` over the records ([warp's `Grep`](https://github.com/heedle-ai/warp/wiki/Guarantees#searching)) says which of them hold the query's words, in each one's `program.draft` and `outputs/`, where a person's details are placeholders already. Only those records are read, as they are, and [sley](https://github.com/heedle-ai/sley)'s `Rank` (Okapi BM25 over lower-cased words) orders them, best first. An output that is a JSON object with a string `text` (Claude's answer, a page) is searched by that text, with its `title` and `url`: never by its model, token counts or screenshots. Each run found comes with its commit, time, workflow and run, its program, the step that said the most of the words and a line of it around the first:
 
 ```text
 937cb5996e95  2026-12-02 09:30  wf run-b
@@ -185,9 +185,26 @@ A replay changes nothing loom does with the run: it is the same act step, record
   n1: The best tiles in Lisbon: tiles, tiles.
 ```
 
-A search is bounded, and says when a bound stopped it early (`Found.Stopped`, printed after the runs): a query of 1 to 200 bytes of text (`MaxSearchQuery`), at most 50 runs (`MaxSearchResults`), the latest 500 records of the history (`MaxSearchWalk`), no output over 256 KiB (`MaxSearchOutput`) and at most 8 MiB read in all (`MaxSearchBytes`) (`TestInv_SearchIsBounded`). It only reads: no ref moves and nothing is written, and what it has of a store (`SearchStore`: `Resolve`, `Log`, `Files`, `Blobs`) has no way to write (`TestInv_SearchChangesNothing`). The same query over the same records gives the same answer (`TestInv_SearchFindsRunsByWhatStepsSaid`, `TestInv_SearchCommand`). drawdown's palette lists the same runs (`SearchOptions.StepsOnly`, since it searches programs itself), keeping which files each record holds between searches (`SearchCache`: a record's tree never changes).
+A search is bounded, and says when a bound stopped it early (`Found.Stopped`, printed after the runs; `Found.Looked` is how many of the latest records the answer covers):
 
-**Git doesn't do the finding yet.** The plan was `git grep` over the records, so Git would narrow them before anything is read. warp has no call that searches, and loom starts no process of its own (`TestInv_OnlyWarpRunsGit`), so loom finds with what warp gives: one `Log`, the files of each record (`Files`, the costly part: two git processes a record) and one batch of `Blobs`. That is why the walk is 500 records. **Planned:** a `Grep` in warp, after which the walk can grow.
+| Bound | Value |
+|---|---|
+| `MaxSearchQuery` | A query of 1 to 200 bytes of text |
+| `MaxSearchResults` | At most 50 runs |
+| `MaxSearchWalk` | The latest 4096 records of the history, as many as git searches at once (`warp.MaxGrepCommits`) |
+| `MaxSearchRead` | Of the records git found, the latest 500 are read and ranked |
+| `MaxSearchOutput` | No output over 256 KiB is read |
+| `MaxSearchBytes` | At most 8 MiB read and ranked in all: each record's program and outputs count, whether or not another record holds the same ones (`TestInv_SearchOfRepeatedOutputsIsBounded`) |
+
+Git's own bounds hold too: its answer is at most 1024 records and 4 MiB, in at most 10 seconds, so a record with a hundred thousand files that hold the word stops the search there, and the search says so (`TestInv_SearchIsBounded`). It only reads: no ref moves and nothing is written, and what it has of a store (`SearchStore`: `Resolve`, `Log`, `Files`, `Blobs`, `Grep`) has no way to write (`TestInv_SearchChangesNothing`). The same query over the same records gives the same answer (`TestInv_SearchFindsRunsByWhatStepsSaid`, `TestInv_SearchCommand`). drawdown's palette lists the same runs (`SearchOptions.StepsOnly`, since it searches programs itself), keeping which files each record holds between searches (`SearchCache`: a record's tree never changes).
+
+**What git finds, and what Rank decides.** Finding costs two git processes however long the history is, and reading two more for each record found, so a search costs what holds its words, not what was ever recorded (`TestInv_SearchReadsOnlyWhatGitFound`). Before warp could grep, loom read every record itself, which is why a search stopped 500 records back. Git and Rank don't read alike, so git is asked for less than Rank wants and Rank has the last word:
+
+- Rank matches whole words whatever their case, in any script. Git matches fixed strings and, in the C locale warp runs it in, ignores case for ASCII letters only. So git looks for each word's longest run of ASCII letters and digits (`lan` for `élan`, which also finds `ÉLAN`), and a record it finds for `tile` inside `reptiles` is read and then dropped by Rank.
+- Two letters outside ASCII lower-case into it: the dotted capital `İ` (to `i`) and the Kelvin sign (to `k`). A word with an `i` or a `k` has git look for those too, so `istanbul` still finds `İstanbul`.
+- A word with no ASCII letter or digit (`трамвай`, `東京`) is one git can't find whatever its case. Such a search reads the latest 500 records itself, as every search did before, and says so if the history is longer.
+
+On a history within the old bound of 500 records, a search finds the same runs as before, each with the same step and line (`TestInv_SearchFindsWhatWalkingFound` compares the two on one store). One thing differs: Rank scores a run against the records it is given, and those are now the ones git found, not all of them. So a run's score, and sometimes the order of runs that match different words of a query, isn't what it was; when every record could hold the words, the answer is the same exactly. One spelling escapes git: an ASCII letter written in JSON as an escape (`\u0074iles`), which Go's encoder, the one heedle writes outputs with, never produces.
 
 ## Notices
 
