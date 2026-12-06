@@ -61,6 +61,11 @@ jobs:
         with:
           repository: heedle-ai/treadle
           path: treadle
+      - name: sibling-sley
+        uses: actions/checkout@v4
+        with:
+          repository: heedle-ai/sley
+          path: sley
       - uses: actions/setup-go@v5
         with:
           go-version-file: loom/go.mod
@@ -73,7 +78,7 @@ jobs:
         run: go vet ./...
       - name: test
         working-directory: loom
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...   # macOS runs the suite's git processes slowly: past go test's ten minutes since roadmap 12
       - name: invariants
         working-directory: loom
         run: bash .github/invariants.sh
@@ -92,3 +97,5 @@ jobs:
           grep -q -- '--- PASS: TestE2E_CancelStopsTheStep' e2e.log
           grep -q -- '--- PASS: TestE2E_BudgetPausesASchedule' e2e.log
           grep -q -- '--- PASS: TestE2E_ScriptsFindTheRunsProgram' e2e.log
+          grep -q -- '--- PASS: TestE2E_EstimatesOnARealServer' e2e.log
+          grep -q -- '--- PASS: TestE2E_ForecastsOnARealServer' e2e.log

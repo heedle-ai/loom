@@ -12,6 +12,8 @@ import (
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
+
+	"github.com/heedle-ai/pirn"
 )
 
 // Notices are what to tell a person who isn't watching: a scheduled run
@@ -53,6 +55,22 @@ type Watcher struct {
 	// it was last seen waiting. Runs that ended well before Since, and
 	// writes no longer waiting, are forgotten, so it stays small.
 	told map[string]time.Time
+	// Records, if set, lets the watcher tell where budgets are heading
+	// (roadmap 12.5): the store's records and usage ledger, which it only
+	// reads, priced with PricesFile (ReadPrices). Now is its clock for
+	// that; time.Now if nil.
+	Records    Records
+	PricesFile string
+	Now        func() time.Time
+	forecastAt time.Time // when it last worked out where budgets are heading
+	// ToldFile, if set, is a file the watcher keeps the budgets it has
+	// told of in (told.go), so a watcher started again tells none of them
+	// twice. Only the watcher writes it.
+	ToldFile string
+	toldRead bool // ToldFile has been read
+	// toldUnkept: the last write of ToldFile failed, so the next look
+	// writes it whether or not anything changed.
+	toldUnkept bool
 }
 
 // Check returns everything there is to tell that it hasn't told before,
@@ -179,11 +197,23 @@ func (w *Watcher) Check(ctx context.Context) ([]Notice, error) {
 			continue
 		}
 		for _, h := range wheels {
+			if h.By == pirn.ByPerson {
+				continue // they took the wheel themselves (roadmap 12.3): they know
+			}
 			key := "wheel:" + wf + "/" + h.ID
 			waiting[key] = true
 			if _, ok := w.told[key]; !ok {
-				out = append(out, Notice{Key: key, Workflow: wf, Run: run,
-					Title: "heedle needs you", Body: fmt.Sprintf("Claude says: “%s” From step %s. Take the wheel on the run page.", clipNotice(h.Reason), h.Node)})
+				body := fmt.Sprintf("Claude says: “%s” From step %s. Take the wheel on the run page.", clipNotice(h.Reason), h.Node)
+				if h.By == pirn.ByRule {
+					// A rule stopped the step (roadmap 12.3): its reason is
+					// heedle's own, by the rule's name, never the beat's text.
+					why, known := pirn.RuleReasons[h.Rule]
+					if !known {
+						why = "The step stopped for you by itself."
+					}
+					body = fmt.Sprintf("%s From step %s. Take the wheel on the run page.", why, h.Node)
+				}
+				out = append(out, Notice{Key: key, Workflow: wf, Run: run, Title: "heedle needs you", Body: body})
 			}
 			w.told[key] = now
 		}
@@ -193,7 +223,9 @@ func (w *Watcher) Check(ctx context.Context) ([]Notice, error) {
 			delete(w.told, k)
 		}
 	}
-	return out, nil
+	// Schedules whose month is heading over their budget (roadmap 12.5).
+	ahead, err := w.forecasts(ctx)
+	return append(out, ahead...), err
 }
 
 // clipNotice keeps a notification's text short: the system shows little.

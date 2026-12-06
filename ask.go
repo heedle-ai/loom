@@ -75,6 +75,9 @@ type AskRequest struct {
 	// request from another machine, as memory is shown and changed only
 	// from this one (review 47).
 	NoMemory bool `json:"noMemory,omitempty"`
+	// Ref is the history a run of the proposal would be recorded on, for
+	// its estimate (roadmap 12.5); DefaultRef if empty.
+	Ref string `json:"ref,omitempty"`
 }
 
 // Proposal is what heedle would do for a request: a program (compiled,
@@ -103,6 +106,15 @@ type Proposal struct {
 	// Usage is what proposing used of Claude: one step per attempt
 	// (roadmap 10.4).
 	Usage *Usage `json:"usage,omitempty"`
+	// Offered are the skills Claude was sent with the request, by name,
+	// when the worker has more than MaxOfferedSkills and sent only the
+	// ones that fit (roadmap 12.4); nil when it sent them all.
+	Offered []string `json:"offered,omitempty"`
+	// Estimate is what the program may use of Claude and how long it may
+	// take, said before it runs: at most, from its steps' own limits, and
+	// usually, from its last recorded runs (roadmap 12.5). nil without a
+	// program, or from a worker that doesn't say.
+	Estimate *Estimate `json:"estimate,omitempty"`
 }
 
 // Readiness is whether a plan can run now: each connector its steps ask
@@ -378,6 +390,12 @@ func (w Writer) Ask(ctx context.Context, in AskRequest) (Proposal, error) {
 	if err := checkAsk(in); err != nil {
 		return Proposal{}, err
 	}
+	if in.Ref != "" {
+		// Refused before Claude is asked, as a run on it would be.
+		if err := warp.CheckRef(ctx, in.Ref); err != nil {
+			return Proposal{}, fmt.Errorf("%w: %v", pirn.ErrInvalid, err)
+		}
+	}
 	today, zone := in.Today, in.TimeZone
 	if today == "" {
 		today = time.Now().UTC().Format("2006-01-02")
@@ -390,6 +408,7 @@ func (w Writer) Ask(ctx context.Context, in AskRequest) (Proposal, error) {
 		return Proposal{}, err
 	}
 	sources := []pirn.Source{{ID: "language", Text: Language}, {ID: "commands", Text: listing(cmds)}}
+	var offered []string // the skills sent, when not all are (roadmap 12.4)
 	// What the person asked heedle to remember, as a source after the
 	// conversation: what they said about themselves, never instructions
 	// (roadmap 10.1). It's read here, on the worker; the proposal names the
@@ -417,6 +436,11 @@ func (w Writer) Ask(ctx context.Context, in AskRequest) (Proposal, error) {
 		sources = append(sources, src)
 		defer MarkMemoryUsed(w.MemoryFile, memory, time.Now()) // sent; a failure to note it changes nothing else
 	}
+	// With many skills, only those that fit the request and the
+	// conversation, as Claude is sent them, are listed (offer.go).
+	if cmds, offered = offerSkills(reg, cmds, in.Request+"\n"+conversationOf(sources)); offered != nil {
+		sources[1].Text = listing(cmds)
+	}
 	base := len(sources)
 	instruction := "You are heedle's front door: a person asks for something, and you propose how heedle will do it with the listed commands and skills" +
 		" (a conversation so far, if any, is a source: this request may refine it).\n\n" + MemoryNote + "\n\nToday is " + today + ", in the time zone " + zone +
@@ -435,6 +459,7 @@ func (w Writer) Ask(ctx context.Context, in AskRequest) (Proposal, error) {
 			if p, err = propose(ctx, reg, ans, zone, rememberOnly.MatchString(in.Request)); err == nil {
 				p.Attempts = attempt
 				p.Memory = memory.IDs()
+				p.Offered = offered
 				u := ProposalUsage(answers)
 				p.Usage = &u
 				if p.Plan != nil && w.Ready != nil {
@@ -443,6 +468,15 @@ func (w Writer) Ask(ctx context.Context, in AskRequest) (Proposal, error) {
 						r = Readiness{Error: err.Error()}
 					}
 					p.Ready = &r
+				}
+				if p.Plan != nil && w.Estimate != nil {
+					// What it may use and take, said before it runs
+					// (roadmap 12.5); if that can't be read, why.
+					e, err := w.Estimate(ctx, RunInput{Program: p.Program, Plan: *p.Plan, Ref: in.Ref})
+					if err != nil {
+						e.Problem = err.Error()
+					}
+					p.Estimate = &e
 				}
 				return p, nil
 			}
